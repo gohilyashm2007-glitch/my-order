@@ -494,9 +494,13 @@ String orderBadge(Json o) => isParcel(o) ? 'P' : 'T${o['table']}';
 
 /// Verification email moklo: pehla sundar (button vali) email Worker dwara; na chale to Firebase ni default email.
 /// Return: user ne batavva no sandesh (ke null jo badhu barobar).
+String mailNote = '';
+
 Future<String?> sendVerifyMail() async {
   final u = FirebaseAuth.instance.currentUser;
   if (u == null) return null;
+  mailNote = '';
+  if (kPayBase.startsWith('PASTE')) mailNote = 'lib/pay_config.dart ma Worker link nathi';
   if (!kPayBase.startsWith('PASTE')) {
     try {
       final tok = await u.getIdToken(true);
@@ -506,7 +510,14 @@ Future<String?> sendVerifyMail() async {
           .timeout(const Duration(seconds: 25));
       if (r.statusCode == 200) return null;
       if (r.statusCode == 429) return 'Thodi var pachi fari moklo (1 minute ma ek var j).';
-    } catch (_) {}
+      var why = '';
+      try {
+        why = '${(jsonDecode(r.body) as Json)['error'] ?? ''}';
+      } catch (_) {}
+      mailNote = 'Worker ${r.statusCode}${why.isEmpty ? '' : ': $why'}';
+    } catch (e) {
+      mailNote = 'Worker sathe connect na thayu: $e';
+    }
   }
   try {
     await u.sendEmailVerification();
@@ -1360,6 +1371,16 @@ class _VerifyPageState extends State<VerifyPage> {
                   textAlign: TextAlign.center, style: const TextStyle(color: kMute, height: 1.45)),
               if (msg != null)
                 Padding(padding: const EdgeInsets.only(top: 14), child: Text(msg!, textAlign: TextAlign.center, style: const TextStyle(color: kBrand, fontWeight: FontWeight.w600))),
+              if (mailNote.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(12)),
+                    child: SelectableText('Sundar email na gayo, sadi (Firebase) email moklai che.\nKaran: $mailNote',
+                        textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, height: 1.4, color: Color(0xFF92400E))),
+                  ),
+                ),
               const SizedBox(height: 24),
               FilledButton(
                   onPressed: busy ? null : () => check(),
