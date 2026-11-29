@@ -492,6 +492,32 @@ String orderName(Json o) {
 
 String orderBadge(Json o) => isParcel(o) ? 'P' : 'T${o['table']}';
 
+/// Verification email moklo: pehla sundar (button vali) email Worker dwara; na chale to Firebase ni default email.
+/// Return: user ne batavva no sandesh (ke null jo badhu barobar).
+Future<String?> sendVerifyMail() async {
+  final u = FirebaseAuth.instance.currentUser;
+  if (u == null) return null;
+  if (!kPayBase.startsWith('PASTE')) {
+    try {
+      final tok = await u.getIdToken(true);
+      final r = await http
+          .post(Uri.parse('$kPayBase/send-verification'),
+              headers: {'Authorization': 'Bearer $tok', 'Content-Type': 'application/json'}, body: '{}')
+          .timeout(const Duration(seconds: 25));
+      if (r.statusCode == 200) return null;
+      if (r.statusCode == 429) return 'Thodi var pachi fari moklo (1 minute ma ek var j).';
+    } catch (_) {}
+  }
+  try {
+    await u.sendEmailVerification();
+    return null;
+  } on FirebaseAuthException catch (e) {
+    return e.code == 'too-many-requests' ? 'Thodi var pachi fari try karo' : 'Error: ${e.code}';
+  } catch (e) {
+    return 'Error: $e';
+  }
+}
+
 /// Admin kam (delete) mate Cloudflare Worker ne call kare. Login token sathe, Worker check kare ke tame admin cho.
 Future<Json> adminCall(String path, Json body) async {
   if (kPayBase.startsWith('PASTE')) throw 'Worker link set nathi (lib/pay_config.dart)';
@@ -1305,12 +1331,8 @@ class _VerifyPageState extends State<VerifyPage> {
   }
 
   Future<void> resend() async {
-    try {
-      await FirebaseAuth.instance.currentUser?.sendEmailVerification();
-      if (mounted) setState(() => msg = 'Verification email fari moklyo. Spam folder pan check karo.');
-    } on FirebaseAuthException catch (e) {
-      if (mounted) setState(() => msg = e.code == 'too-many-requests' ? 'Thodi var pachi fari try karo' : 'Error: ${e.code}');
-    }
+    final m = await sendVerifyMail();
+    if (mounted) setState(() => msg = m ?? 'Verification email fari moklyo. Spam folder pan check karo.');
   }
 
   @override
@@ -1334,7 +1356,7 @@ class _VerifyPageState extends State<VerifyPage> {
               const SizedBox(height: 22),
               const Text('Email verify karo', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
-              Text('$email par verification email moklyo che.\nEmail ma "My Order" naam thi, noreply@restaurant-manager-c2368.firebaseapp.com par thi aavse. Aa sachi (Google Firebase ni) email che. Ema aapel link par dabavo, pachi ahiya pachha aavo.\n\nInbox ma na dekhay to Spam folder juo ane "Not spam" kari ne link kholo.',
+              Text('$email par verification email moklyo che.\nEmail "My Order" naam thi aavse. Ema "Email verify karo" button par dabavo, pachi ahiya pachha aavo.\n\nInbox ma na dekhay to Spam folder juo ane "Not spam" kari ne link kholo.',
                   textAlign: TextAlign.center, style: const TextStyle(color: kMute, height: 1.45)),
               if (msg != null)
                 Padding(padding: const EdgeInsets.only(top: 14), child: Text(msg!, textAlign: TextAlign.center, style: const TextStyle(color: kBrand, fontWeight: FontWeight.w600))),
@@ -2140,9 +2162,7 @@ class _AuthPageState extends State<AuthPage> {
               'email': email,
             });
           }
-          try {
-            await cred.user!.sendEmailVerification();
-          } catch (_) {}
+          await sendVerifyMail();
         } catch (e) {
           try {
             await cred.user?.delete();
