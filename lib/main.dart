@@ -509,7 +509,13 @@ Future<String?> sendVerifyMail() async {
               headers: {'Authorization': 'Bearer $tok', 'Content-Type': 'application/json'}, body: '{}')
           .timeout(const Duration(seconds: 25));
       if (r.statusCode == 200) return null;
-      if (r.statusCode == 429) return 'Thodi var pachi fari moklo (1 minute ma ek var j).';
+      if (r.statusCode == 429) {
+        try {
+          final m = '${(jsonDecode(r.body) as Json)['error'] ?? ''}';
+          if (m.isNotEmpty) return m;
+        } catch (_) {}
+        return 'Thodi var pachi fari moklo (1 minute ma ek var j).';
+      }
       var why = '';
       try {
         why = '${(jsonDecode(r.body) as Json)['error'] ?? ''}';
@@ -1309,17 +1315,33 @@ class VerifyPage extends StatefulWidget {
 class _VerifyPageState extends State<VerifyPage> {
   bool busy = false;
   String? msg;
-  Timer? poll;
+  Timer? poll, waitTimer;
+  int wait = 20; // "Fari email moklo" vaarmvaar dabavta rokva mate (Firebase ni limit na aave)
+
+  void startWait(int sec) {
+    waitTimer?.cancel();
+    setState(() => wait = sec);
+    waitTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      setState(() => wait = wait - 1);
+      if (wait <= 0) t.cancel();
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     poll = Timer.periodic(const Duration(seconds: 4), (_) => check(silent: true));
+    startWait(20);
   }
 
   @override
   void dispose() {
     poll?.cancel();
+    waitTimer?.cancel();
     super.dispose();
   }
 
@@ -1342,6 +1364,8 @@ class _VerifyPageState extends State<VerifyPage> {
   }
 
   Future<void> resend() async {
+    if (wait > 0) return;
+    startWait(60);
     final m = await sendVerifyMail();
     if (mounted) setState(() => msg = m ?? 'Verification email fari moklyo. Spam folder pan check karo.');
   }
@@ -1394,8 +1418,8 @@ class _VerifyPageState extends State<VerifyPage> {
                     side: const BorderSide(color: kLine),
                     backgroundColor: Colors.white,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                onPressed: resend,
-                child: const Text('Fari email moklo', style: TextStyle(fontWeight: FontWeight.w700)),
+                onPressed: wait > 0 ? null : resend,
+                child: Text(wait > 0 ? 'Fari email moklo  (${wait}s)' : 'Fari email moklo', style: const TextStyle(fontWeight: FontWeight.w700)),
               ),
               TextButton(onPressed: () => FirebaseAuth.instance.signOut(), child: const Text('Logout', style: TextStyle(color: kMute))),
             ],
